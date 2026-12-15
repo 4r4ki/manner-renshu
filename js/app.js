@@ -88,6 +88,9 @@ function activeEvents(date = today()) {
     if (e.d) {
       on = md === e.d; rank = 0;
       label = `${+e.d.slice(0, 2)}/${+e.d.slice(3)}`;
+    } else if (e.monthly) {
+      on = d.getDate() === e.monthly; rank = 1;
+      label = `${d.getMonth() + 1}/${e.monthly}`;
     } else if (e.nth) {
       const ed = nthWeekday(d.getFullYear(), e.nth.m, e.nth.w, e.nth.n);
       const diff = daysBetween(date, dstr(ed));
@@ -98,7 +101,7 @@ function activeEvents(date = today()) {
       const len = e.from <= e.to ? daysBetween(`2001-${e.from}`, `2001-${e.to}`) : 365 - daysBetween(`2001-${e.to}`, `2001-${e.from}`);
       rank = e.season ? 3 : len <= 16 ? 1 : 2;
     }
-    if (on) out.push(Object.assign({}, e, { label, rank }));
+    if (on) out.push(Object.assign({}, e, { label, rank: e.rank != null ? e.rank : rank }));
   }
   return out.sort((a, b) => a.rank - b.rank);
 }
@@ -242,7 +245,7 @@ function home() {
     ${newsHtml()}
     <div class="dayhead">
       <div class="date">${d.getMonth() + 1}月${d.getDate()}日（${WD[d.getDay()]}）</div>
-      <div class="evs">${evs.length ? evs.map(e => `<span class="ev">${e.icon} ${esc(e.name)}${e.label && e.label !== `${d.getMonth() + 1}/${d.getDate()}` ? `<small> ${esc(e.label)}</small>` : ''}</span>`).join('') : ''}</div>
+      <div class="evs">${evs.map((e, i) => `<span class="ev"${i >= 4 ? ' hidden' : ''}>${e.icon} ${esc(e.name)}${e.label && e.label !== `${d.getMonth() + 1}/${d.getDate()}` ? `<small> ${esc(e.label)}</small>` : ''}</span>`).join('')}${evs.length > 4 ? `<button class="ev more" id="evMore">ほか${evs.length - 4}件 ▾</button>` : ''}</div>
     </div>
     ${quizCard}
     <div class="homebtns">
@@ -258,6 +261,8 @@ function home() {
   $app.querySelectorAll('[data-count]').forEach(b => b.addEventListener('click', () => {
     S.settings.count = +b.dataset.count; save(); home();
   }));
+  const evMore = $app.querySelector('#evMore');
+  if (evMore) evMore.addEventListener('click', () => { $app.querySelectorAll('.ev[hidden]').forEach(x => { x.hidden = false; }); evMore.remove(); });
   const more = $app.querySelector('#moreBtn');
   if (more) more.addEventListener('click', () => { if (newRound()) go('play'); });
   const rv = $app.querySelector('#reviewBtn');

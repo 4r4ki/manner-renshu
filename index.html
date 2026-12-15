@@ -148,6 +148,7 @@ ol.steps li::before {
 .evs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .ev { background: #fff; border-radius: 999px; padding: 3px 12px; font-size: 14px; font-weight: 800; box-shadow: 0 0 0 1px var(--line) inset; }
 .ev small { color: var(--sub); font-weight: 500; }
+.ev.more { border: 0; font: inherit; font-size: 14px; font-weight: 800; color: var(--accent-2); cursor: pointer; }
 .today { border-top: 8px solid var(--accent); }
 .today h2 { font-size: 24px; }
 .reasons { list-style: none; padding: 0; margin: 0 0 12px; font-size: 15px; }
@@ -247,11 +248,11 @@ details.detail > section:first-of-type { border-top: 0; margin-top: 6px; }
 </div>
 <script>
 // アプリのバージョン（更新は tools/bump-version.sh を使う）
-window.APP_VERSION = '2.2.0';
-window.APP_NEWS = '学習したマナーを一覧で見返せるようになりました（ホームの「📚 学習したマナーを見返す」から）。マナーも50こふえて全200こに！';
+window.APP_VERSION = '2.3.0';
+window.APP_NEWS = '1年365日、毎日なにかの記念日・行事・季節にちなんだマナーが出るようになりました！マナーも25こふえて全225こに。';
 </script>
-<script src="js/data.js?v=2.2.0"></script>
-<script src="js/events.js?v=2.2.0"></script>
-<script src="js/app.js?v=2.2.0"></script>
+<script src="js/data.js?v=2.3.0"></script>
+<script src="js/events.js?v=2.3.0"></script>
+<script src="js/app.js?v=2.3.0"></script>
 </body>
 </html>
