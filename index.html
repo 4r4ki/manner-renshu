@@ -130,7 +130,6 @@ ol.steps li::before {
 .feedback.ng { background: #fff1f0; }
 .feedback b { font-size: 18px; }
 
-.navrow { display: flex; justify-content: space-between; gap: 10px; margin-top: 6px; }
 
 /* 結果リスト */
 .list { display: grid; gap: 8px; margin-top: 10px; }
@@ -204,6 +203,19 @@ details.detail > section:first-of-type { border-top: 0; margin-top: 6px; }
 .sub li { margin-bottom: 6px; }
 .sub p { margin: 0 0 8px; }
 
+/* 学習したマナー */
+.homebtns { display: grid; gap: 10px; margin-bottom: 14px; }
+.lhead { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+.search { width: 100%; font: inherit; font-size: 16px; padding: 10px 14px; border-radius: 12px; border: 0; box-shadow: 0 0 0 2px var(--line) inset; background: #fff; }
+.search:focus { outline: none; box-shadow: 0 0 0 2px var(--accent-2) inset; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0 4px; }
+.chips button { flex: none; border: 0; border-radius: 999px; padding: 6px 12px; font-size: 14px; background: #fff; box-shadow: 0 0 0 1px var(--line) inset; font-weight: 800; }
+.chips button.on { background: var(--ink); color: #fff; }
+.sortrow { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.sortrow select { font: inherit; font-size: 15px; padding: 6px 10px; border-radius: 10px; border: 0; box-shadow: 0 0 0 1px var(--line) inset; background: #fff; }
+.badge { flex: none; font-size: 18px; }
+.navrow { display: flex; justify-content: space-between; gap: 8px; margin: 4px 0 14px; }
+
 /* せってい */
 .setting { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .setting:last-child { border-bottom: 0; }
@@ -235,11 +247,11 @@ details.detail > section:first-of-type { border-top: 0; margin-top: 6px; }
 </div>
 <script>
 // アプリのバージョン（更新は tools/bump-version.sh を使う）
-window.APP_VERSION = '2.1.0';
-window.APP_NEWS = 'マナーが50こふえて、全150こになりました！（回転寿司、生成AI、年賀状、いじめを見たとき など）';
+window.APP_VERSION = '2.2.0';
+window.APP_NEWS = '学習したマナーを一覧で見返せるようになりました（ホームの「📚 学習したマナーを見返す」から）。マナーも50こふえて全200こに！';
 </script>
-<script src="js/data.js?v=2.1.0"></script>
-<script src="js/events.js?v=2.1.0"></script>
-<script src="js/app.js?v=2.1.0"></script>
+<script src="js/data.js?v=2.2.0"></script>
+<script src="js/events.js?v=2.2.0"></script>
+<script src="js/app.js?v=2.2.0"></script>
 </body>
 </html>

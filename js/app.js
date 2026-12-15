@@ -245,7 +245,10 @@ function home() {
       <div class="evs">${evs.length ? evs.map(e => `<span class="ev">${e.icon} ${esc(e.name)}${e.label && e.label !== `${d.getMonth() + 1}/${d.getDate()}` ? `<small> ${esc(e.label)}</small>` : ''}</span>`).join('') : ''}</div>
     </div>
     ${quizCard}
-    ${wrongCount ? `<button class="btn wide" id="reviewBtn" style="margin-bottom:14px">🔁 まちがえたマナーを復習（${wrongCount}）</button>` : ''}
+    <div class="homebtns">
+      ${Object.keys(S.stats).length ? `<a class="btn wide" href="#learned">📚 学習したマナーを見返す（${Object.keys(S.stats).length}）</a>` : ''}
+      ${wrongCount ? `<button class="btn wide" id="reviewBtn">🔁 まちがえたマナーを復習（${wrongCount}）</button>` : ''}
+    </div>
     <div class="hello">
       <div class="stat"><b>${t.learned}<small>/${M.length}</small></b><span>正解したマナー</span></div>
       <div class="stat"><b>${streak()}</b><span>れんぞく日数</span></div>
@@ -346,6 +349,66 @@ function result() {
   $app.querySelector('#more').addEventListener('click', () => { if (newRound()) play(); else go(''); });
 }
 
+// ---------- 学習したマナーの一覧 ----------
+const LV = { q: '', f: 'all', sort: 'recent' }; // 一覧の表示条件（画面を行き来しても保つ）
+function learnedList() {
+  const q = LV.q.trim().toLowerCase();
+  let list = M.filter(m => S.stats[m.id]);
+  if (LV.f === 'ok') list = list.filter(m => S.stats[m.id].lastOk);
+  else if (LV.f === 'ng') list = list.filter(m => !S.stats[m.id].lastOk);
+  else if (LV.f !== 'all') list = list.filter(m => m.cat === LV.f);
+  if (q) list = list.filter(m => [m.title, m.scene, m.point, m.ng, ...m.how, ...m.why].join(' ').toLowerCase().includes(q));
+  if (LV.sort === 'recent') list.sort((a, b) => S.stats[b.id].last.localeCompare(S.stats[a.id].last) || b.id - a.id);
+  else if (LV.sort === 'weak') list.sort((a, b) => (S.stats[a.id].ok / S.stats[a.id].n) - (S.stats[b.id].ok / S.stats[b.id].n) || a.id - b.id);
+  return list;
+}
+function learned() {
+  setTop(true);
+  const all = M.filter(m => S.stats[m.id]);
+  if (!all.length) {
+    $app.innerHTML = `<div class="card center"><h2>📚 学習したマナー</h2><p class="muted">クイズに答えたマナーが、ここに表示されます。</p><a class="btn pri" href="#">ホームへ</a></div>`;
+    return;
+  }
+  const ngN = all.filter(m => !S.stats[m.id].lastOk).length;
+  const cats = Object.entries(CAT).filter(([k]) => all.some(m => m.cat === k));
+  $app.innerHTML = `
+    <div class="card">
+      <div class="lhead"><b>📚 学習したマナー</b><span class="muted">${all.length} / ${M.length}</span></div>
+      <input type="search" id="lq" class="search" placeholder="🔍 ことばでさがす（例：電車、敬語）" value="${esc(LV.q)}">
+      <div class="chips">
+        <button data-f="all">すべて</button>
+        <button data-f="ok">⭕ 正解</button>
+        ${ngN ? `<button data-f="ng">❌ まちがえた（${ngN}）</button>` : ''}
+        ${cats.map(([k, c]) => `<button data-f="${k}">${c.icon} ${c.name}</button>`).join('')}
+      </div>
+      <div class="sortrow"><span class="muted">ならべかた</span>
+        <select id="ls">
+          <option value="recent">最近学んだ順</option>
+          <option value="weak">苦手な順</option>
+          <option value="num">番号順</option>
+        </select></div>
+    </div>
+    <div class="list" id="ll"></div>`;
+  const $ll = $app.querySelector('#ll');
+  const draw = () => {
+    $app.querySelectorAll('.chips button').forEach(b => b.classList.toggle('on', b.dataset.f === LV.f));
+    const list = learnedList();
+    $ll.innerHTML = list.length ? list.map(m => { const st = S.stats[m.id]; return `
+      <a class="item" style="--c:${catColor(m)}" href="#m/${m.id}">
+        <span class="ic">${m.icon}</span>
+        <span class="tt">${esc(m.title)}<small>${CAT[m.cat].name}・${st.last.slice(5).replace('-', '/')}・${st.n}回中${st.ok}回正解</small></span>
+        <span class="badge ${st.lastOk ? 'ok' : 'ng'}">${st.lastOk ? '⭕' : '❌'}</span>
+      </a>`; }).join('') : '<p class="muted center">見つかりませんでした</p>';
+  };
+  $app.querySelector('#ls').value = LV.sort;
+  $app.querySelector('#lq').addEventListener('input', e => { LV.q = e.target.value; draw(); });
+  $app.querySelector('#ls').addEventListener('change', e => { LV.sort = e.target.value; draw(); });
+  $app.querySelectorAll('.chips button').forEach(b => b.addEventListener('click', () => {
+    LV.f = LV.f === b.dataset.f ? 'all' : b.dataset.f; draw();
+  }));
+  draw();
+}
+
 function lesson(id) {
   const m = byId[id];
   if (!m) return go('');
@@ -362,7 +425,20 @@ function lesson(id) {
     </div>
     <div class="card">${detailHtml(m)}</div>
     <div class="card quiz"><b>✏️ クイズ</b><p class="q" style="margin-top:6px">${esc(m.quiz.q)}</p>
-      <p>こたえ：<b>${esc(m.quiz.c[m.quiz.a])}</b><br><span class="muted">${esc(m.quiz.e)}</span></p></div>`;
+      <p>こたえ：<b>${esc(m.quiz.c[m.quiz.a])}</b><br><span class="muted">${esc(m.quiz.e)}</span></p></div>
+    ${navHtml(id)}`;
+}
+// 一覧から開いたときは、一覧の順番で前後に進める
+function navHtml(id) {
+  if (!S.stats[id]) return '';
+  const list = learnedList().map(m => m.id);
+  const i = list.indexOf(id);
+  if (i < 0) return '<div class="navrow"><a class="btn small" href="#learned">📚 一覧へ</a></div>';
+  return `<div class="navrow">
+    ${i > 0 ? `<a class="btn small" href="#m/${list[i - 1]}" data-rep>‹ 前</a>` : '<span></span>'}
+    <a class="btn small" href="#learned">📚 一覧へ（${i + 1}/${list.length}）</a>
+    ${i < list.length - 1 ? `<a class="btn small" href="#m/${list[i + 1]}" data-rep>次 ›</a>` : '<span></span>'}
+  </div>`;
 }
 
 function settings() {
@@ -397,11 +473,23 @@ function route() {
   let mm;
   if ((mm = h.match(/^m\/(\d+)$/))) lesson(+mm[1]);
   else if (h === 'play') play();
+  else if (h === 'learned') learned();
   else if (h === 'settings') settings();
   else home();
 }
 document.getElementById('settingsBtn').addEventListener('click', () => go('settings'));
-$back.addEventListener('click', () => go(''));
+let depth = 0; // アプリ内で進んだ画面の数
+window.addEventListener('hashchange', () => { depth++; });
+$back.addEventListener('click', () => {
+  const h = location.hash.slice(1);
+  if (h === 'learned' || h === 'play' || h === 'settings' || !depth) return go('');
+  history.back();
+});
+// 前後ボタンは履歴をふやさない
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[data-rep]');
+  if (a) { e.preventDefault(); location.replace(a.getAttribute('href')); }
+});
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-say]');
   if (b) { e.preventDefault(); speak(b.dataset.say); }
