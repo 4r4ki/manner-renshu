@@ -3,66 +3,62 @@
 
 const M = window.MANNERS;
 const CAT = window.CATEGORIES;
+const EVENTS = window.EVENTS || [];
+const VERSION = window.APP_VERSION || '';
 const byId = Object.fromEntries(M.map(m => [m.id, m]));
 const KEY = 'manner-renshu-v1';
 const $app = document.getElementById('app');
 const $back = document.getElementById('backBtn');
 
+// ---------- 日付 ----------
+const pad = n => String(n).padStart(2, '0');
+const dstr = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const today = () => dstr();
+const parseD = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const daysBetween = (a, b) => Math.round((parseD(b) - parseD(a)) / 86400000);
+
 // ---------- 保存データ ----------
+// stats[id] = { n: 出題回数, ok: 正解回数, last: 最後に解いた日, lastOk: 最後に正解したか }
+// days[date] = { n, ok }  daily = { date, rounds: [{ ids, reasons, answers }] }
 function load() {
-  try {
-    const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && s.learned) return Object.assign({ settings: {} }, s);
-  } catch (e) { /* こわれていたら作り直す */ }
-  return { learned: {}, settings: {} };
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* 作り直す */ }
+  s = Object.assign({ stats: {}, days: {}, settings: {}, daily: null }, s || {});
+  if (s.learned) { // v1 の「おぼえた」記録を引きつぐ
+    for (const [id, date] of Object.entries(s.learned)) {
+      if (!s.stats[id]) s.stats[id] = { n: 1, ok: 1, last: date, lastOk: true };
+      const d = s.days[date] || (s.days[date] = { n: 0, ok: 0 });
+      d.n++; d.ok++;
+    }
+    delete s.learned; delete s.bestQuiz;
+  }
+  s.settings = Object.assign({ speech: true, count: 3 }, s.settings);
+  delete s.settings.unlimited;
+  return s;
 }
 let S = load();
-S.settings = Object.assign({ speech: true, unlimited: false }, S.settings);
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
-
-function dstr(d = new Date()) {
-  const p = n => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
-const today = () => dstr();
-const isLearned = id => !!S.learned[id];
-const learnedIds = () => M.filter(m => isLearned(m.id)).map(m => m.id);
-const learnedToday = () => M.filter(m => S.learned[m.id] === today());
-const nextManner = () => M.find(m => !isLearned(m.id)) || null;
-
-// きょう新しく学べるか（1日1つ）
-function canLearnNew() {
-  if (!nextManner()) return false;
-  return S.settings.unlimited || learnedToday().length === 0;
-}
-// 見てもいいマナー：おぼえたもの＋きょう学べる次のマナー
-function isOpen(id) {
-  if (isLearned(id)) return true;
-  const n = nextManner();
-  return !!n && n.id === id && canLearnNew();
-}
-
-function streak() {
-  const days = new Set(Object.values(S.learned));
-  const d = new Date();
-  if (!days.has(dstr(d))) d.setDate(d.getDate() - 1); // きょうまだでも、きのうまで続いていればOK
-  let n = 0;
-  while (days.has(dstr(d))) { n++; d.setDate(d.getDate() - 1); }
-  return n;
-}
+save();
 
 // ---------- 小道具 ----------
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-function shuffle(a) {
+const catColor = m => CAT[m.cat].color;
+function rng(seedStr) { // 日付から決まる乱数（同じ日は同じ問題）
+  let h = 1779033703 ^ seedStr.length;
+  for (let i = 0; i < seedStr.length; i++) { h = Math.imul(h ^ seedStr.charCodeAt(i), 3432918353); h = (h << 13) | (h >>> 19); }
+  return () => {
+    h = Math.imul(h ^ (h >>> 16), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909);
+    return ((h ^= h >>> 16) >>> 0) / 4294967296;
+  };
+}
+function shuffle(a, rand = Math.random) {
   a = a.slice();
-  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
 }
-const catColor = m => CAT[m.cat].color;
 
 let voice = null;
 function pickVoice() {
-  if (!('speechSynthesis' in window)) return;
   const vs = speechSynthesis.getVoices().filter(v => /^ja/i.test(v.lang));
   voice = vs.find(v => /Kyoko|O-ren|Google/i.test(v.name)) || vs[0] || null;
 }
@@ -76,297 +72,292 @@ function speak(text) {
   speechSynthesis.speak(u);
 }
 const sayBtn = text => S.settings.speech && 'speechSynthesis' in window
-  ? `<button class="btn small say" data-say="${esc(text)}">🔊 よむ</button>` : '';
+  ? `<button class="btn small say" data-say="${esc(text)}">🔊</button>` : '';
+
+// ---------- きょうの行事・季節 ----------
+function nthWeekday(y, m, w, n) {
+  const first = new Date(y, m - 1, 1);
+  return new Date(y, m - 1, 1 + ((w - first.getDay() + 7) % 7) + (n - 1) * 7);
+}
+function activeEvents(date = today()) {
+  const d = parseD(date);
+  const md = date.slice(5);
+  const out = [];
+  for (const e of EVENTS) {
+    let on = false, label = '', rank;
+    if (e.d) {
+      on = md === e.d; rank = 0;
+      label = `${+e.d.slice(0, 2)}/${+e.d.slice(3)}`;
+    } else if (e.nth) {
+      const ed = nthWeekday(d.getFullYear(), e.nth.m, e.nth.w, e.nth.n);
+      const diff = daysBetween(date, dstr(ed));
+      on = diff >= 0 && diff <= (e.before || 0); rank = 0;
+      label = diff === 0 ? 'きょう' : `${ed.getMonth() + 1}/${ed.getDate()}`;
+    } else {
+      on = e.from <= e.to ? (md >= e.from && md <= e.to) : (md >= e.from || md <= e.to);
+      const len = e.from <= e.to ? daysBetween(`2001-${e.from}`, `2001-${e.to}`) : 365 - daysBetween(`2001-${e.to}`, `2001-${e.from}`);
+      rank = e.season ? 3 : len <= 16 ? 1 : 2;
+    }
+    if (on) out.push(Object.assign({}, e, { label, rank }));
+  }
+  return out.sort((a, b) => a.rank - b.rank);
+}
+
+// ---------- 出題の組み立て ----------
+function pickQuestions(n, seed, mode) {
+  const date = today();
+  const rand = rng(seed);
+  const used = new Set(mode === 'review' ? [] : (S.daily && S.daily.date === date ? S.daily.rounds : []).flatMap(r => r.ids));
+  const chosen = [];
+  const add = (id, reason) => {
+    if (chosen.length >= n || used.has(id) || chosen.some(c => c.id === id) || !byId[id]) return false;
+    chosen.push({ id, reason }); return true;
+  };
+  const st = id => S.stats[id];
+  const recentlyOk = id => st(id) && st(id).lastOk && daysBetween(st(id).last, date) < 14;
+  const wrongs = M.map(m => m.id).filter(id => st(id) && !st(id).lastOk)
+    .sort((a, b) => st(a).last.localeCompare(st(b).last));
+
+  if (mode === 'review') {
+    wrongs.forEach(id => add(id, '🔁 前にまちがえたマナー'));
+    return chosen;
+  }
+  // 1) その日・行事・季節に関係するマナー
+  const cap = [n, n, 2, 1]; // rank ごとの上限（季節は1問まで）
+  const taken = [0, 0, 0, 0];
+  for (const e of shuffle(activeEvents(date), rand).sort((a, b) => a.rank - b.rank)) {
+    let per = 0; // 1つの行事からは2問まで
+    for (const id of shuffle(e.ids, rand)) {
+      if (per >= 2 || taken[e.rank] >= cap[e.rank] || recentlyOk(id)) continue;
+      if (add(id, `${e.icon} ${e.name}${e.label ? `（${e.label}）` : ''}`)) { taken[e.rank]++; per++; }
+    }
+  }
+  // 2) 前にまちがえたマナー（1問まで）
+  for (const id of wrongs) { if (add(id, '🔁 前にまちがえたマナー')) break; }
+  // 3) まだ出ていないマナー
+  shuffle(M.filter(m => !st(m.id)).map(m => m.id), rand).forEach(id => add(id, '🆕 はじめてのマナー'));
+  // 4) しばらく出ていないマナー
+  M.map(m => m.id).filter(st).sort((a, b) => st(a).last.localeCompare(st(b).last))
+    .forEach(id => add(id, '🔀 ふりかえり'));
+  return chosen;
+}
+
+function daily() {
+  if (!S.daily || S.daily.date !== today()) { S.daily = { date: today(), rounds: [] }; save(); }
+  return S.daily;
+}
+const curRound = () => { const r = daily().rounds; return r[r.length - 1] || null; };
+const roundDone = r => r && r.answers.every(a => a !== null);
+const roundStarted = r => r && r.answers.some(a => a !== null);
+
+function newRound(mode) {
+  const dl = daily();
+  const picks = pickQuestions(S.settings.count, `${dl.date}#${dl.rounds.length}#${mode || ''}`, mode);
+  if (!picks.length) return null;
+  const r = { ids: picks.map(p => p.id), reasons: picks.map(p => p.reason), answers: picks.map(() => null) };
+  dl.rounds.push(r); save();
+  return r;
+}
+// まだ1問も答えていない回は、問題数を変えたら作り直す
+function ensureTodayRound() {
+  let r = curRound();
+  if (!r) r = newRound();
+  else if (!roundStarted(r) && r.ids.length !== S.settings.count && !r.review) {
+    daily().rounds.pop(); r = newRound();
+  }
+  return r;
+}
+
+function record(id, ok) {
+  const date = today();
+  const s = S.stats[id] || (S.stats[id] = { n: 0, ok: 0, last: date, lastOk: false });
+  s.n++; if (ok) s.ok++; s.last = date; s.lastOk = ok;
+  const d = S.days[date] || (S.days[date] = { n: 0, ok: 0 });
+  d.n++; if (ok) d.ok++;
+  save();
+}
+
+function streak() {
+  const d = new Date();
+  if (!S.days[dstr(d)]) d.setDate(d.getDate() - 1);
+  let n = 0;
+  while (S.days[dstr(d)]) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+function totals() {
+  let n = 0, ok = 0, learned = 0;
+  for (const s of Object.values(S.stats)) { n += s.n; ok += s.ok; if (s.ok) learned++; }
+  return { n, ok, learned, rate: n ? Math.round(ok / n * 100) : null };
+}
 
 // ---------- 画面 ----------
 function setTop(showBack) { $back.hidden = !showBack; window.scrollTo(0, 0); }
 
-function home() {
-  setTop(false);
-  const total = M.length;
-  const done = learnedIds().length;
-  const next = nextManner();
-  const todays = learnedToday();
-  let main;
-
-  if (next && canLearnNew()) {
-    main = `
-      <div class="card today" style="--cat:${catColor(next)}">
-        <div class="label">きょうのマナー　#${next.id}</div>
-        <div class="big-icon">${next.icon}</div>
-        <span class="chip" style="--cat:${catColor(next)}">${CAT[next.cat].icon} ${CAT[next.cat].name}</span>
-        <h2>${esc(next.title)}</h2>
-        <p class="scene">📍 ${esc(next.scene)}</p>
-        <a class="btn pri wide" href="#m/${next.id}">▶ きょうのマナーを学ぶ</a>
-      </div>`;
-  } else if (next) {
-    const t = todays[todays.length - 1];
-    main = `
-      <div class="card today" style="--cat:${catColor(t)}">
-        <span class="done-badge">✔ きょうはクリア！</span>
-        <div class="big-icon">${t.icon}</div>
-        <h2>${esc(t.title)}</h2>
-        <p class="scene">きょう学んだマナーを、さっそく使ってみよう。</p>
-        <a class="btn wide" href="#m/${t.id}">もう一度よむ</a>
-        <div class="tomorrow">🌙 あしたのマナーは <b>#${next.id}</b>。なにが出るかは、あしたのおたのしみ！</div>
-      </div>`;
-  } else {
-    // ぜんぶおぼえたら、日がわりでふりかえり
-    const n = Math.floor(new Date(today()).getTime() / 86400000);
-    const r = M[n % M.length];
-    main = `
-      <div class="card today" style="--cat:${catColor(r)}">
-        <span class="done-badge">🏆 ${total}こ ぜんぶクリア！</span>
-        <div class="label" style="margin-top:8px">きょうのふりかえり</div>
-        <div class="big-icon">${r.icon}</div>
-        <h2>${esc(r.title)}</h2>
-        <p class="scene">📍 ${esc(r.scene)}</p>
-        <a class="btn pri wide" href="#m/${r.id}">ふりかえる</a>
-      </div>`;
-  }
-
-  const stamps = M.map(m => {
-    if (isLearned(m.id)) return `<a class="stamp on" style="--c:${catColor(m)}" href="#m/${m.id}" title="${esc(m.title)}">${m.icon}</a>`;
-    const isNext = next && next.id === m.id && canLearnNew();
-    return isNext ? `<a class="stamp next" href="#m/${m.id}">${m.id}</a>` : `<span class="stamp">${m.id}</span>`;
-  }).join('');
-
-  $app.innerHTML = `
-    <div class="hello">
-      <div class="stat"><b>${done}<small style="font-size:14px">/${total}</small></b><span>おぼえたマナー</span></div>
-      <div class="stat"><b>${streak()}</b><span>れんぞく日数🔥</span></div>
-      <div class="stat"><b>${S.bestQuiz != null ? S.bestQuiz + '点' : '—'}</b><span>クイズさいこう</span></div>
-    </div>
-    ${newsHtml()}
-    ${main}
-    <div class="menu">
-      <a class="btn" href="#list"><i>📖</i>マナーずかん</a>
-      <a class="btn" href="#quiz"><i>✏️</i>ふりかえりクイズ</a>
-    </div>
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px">
-        <b>スタンプカード</b><span class="muted">1日1こ、スタンプをあつめよう</span>
-      </div>
-      <div class="stamps">${stamps}</div>
-    </div>`;
-}
-
-// アップデートのおしらせ（はじめて使う人には出さない）
-const VERSION = window.APP_VERSION || '';
-if (!S.seenVersion) {
-  S.seenVersion = Object.keys(S.learned).length ? '' : VERSION;
-  save();
-}
 function newsHtml() {
   if (!VERSION || S.seenVersion === VERSION) return '';
   return `<div class="card news"><p>🆕 <b>バージョン ${esc(VERSION)} になりました</b><br>${esc(window.APP_NEWS || '')}</p>
     <button id="newsClose" aria-label="とじる">✕</button></div>`;
 }
-document.addEventListener('click', e => {
-  if (e.target.id !== 'newsClose') return;
-  S.seenVersion = VERSION; save();
-  e.target.closest('.news').remove();
-});
+if (!S.seenVersion) { S.seenVersion = Object.keys(S.stats).length ? '' : VERSION; save(); }
+
+const WD = ['日', '月', '火', '水', '木', '金', '土'];
+
+function home() {
+  setTop(false);
+  const t = totals();
+  const d = new Date();
+  const evs = activeEvents();
+  const r = ensureTodayRound();
+  const dl = daily();
+  const todayN = dl.rounds.reduce((a, x) => a + x.answers.filter(v => v !== null).length, 0);
+  const todayOk = dl.rounds.reduce((a, x) => a + x.answers.filter(v => v === true).length, 0);
+  const wrongCount = Object.values(S.stats).filter(s => !s.lastOk).length;
+
+  const countSel = [1, 2, 3, 4, 5].map(n =>
+    `<button class="cnt${S.settings.count === n ? ' on' : ''}" data-count="${n}">${n}</button>`).join('');
+
+  let quizCard;
+  if (r && !roundDone(r)) {
+    const done = r.answers.filter(a => a !== null).length;
+    quizCard = `
+      <div class="card today">
+        <div class="label">${dl.rounds.length > 1 ? 'つぎのセット' : 'きょうのマナークイズ'}</div>
+        <h2>${r.ids.length}問${done ? `（${done}問 回答ずみ）` : ''}</h2>
+        <ul class="reasons">${r.reasons.map((x, i) => `<li>${r.answers[i] === null ? '・' : r.answers[i] ? '⭕' : '❌'} ${esc(x)}</li>`).join('')}</ul>
+        ${done ? '' : `<div class="cntrow"><span>問題数</span>${countSel}</div>`}
+        <a class="btn pri wide" href="#play">${done ? '▶ つづきから' : '▶ はじめる'}</a>
+      </div>`;
+  } else {
+    quizCard = `
+      <div class="card today">
+        <span class="done-badge">✔ きょうは ${todayN}問中 ${todayOk}問 正解</span>
+        <h2>おつかれさま！</h2>
+        <p class="muted">学びたいだけ、何セットでもチャレンジできます。</p>
+        <div class="cntrow"><span>問題数</span>${countSel}</div>
+        <button class="btn pri wide" id="moreBtn">▶ もう1セット</button>
+      </div>`;
+  }
+
+  $app.innerHTML = `
+    ${newsHtml()}
+    <div class="dayhead">
+      <div class="date">${d.getMonth() + 1}月${d.getDate()}日（${WD[d.getDay()]}）</div>
+      <div class="evs">${evs.length ? evs.map(e => `<span class="ev">${e.icon} ${esc(e.name)}${e.label && e.label !== `${d.getMonth() + 1}/${d.getDate()}` ? `<small> ${esc(e.label)}</small>` : ''}</span>`).join('') : ''}</div>
+    </div>
+    ${quizCard}
+    ${wrongCount ? `<button class="btn wide" id="reviewBtn" style="margin-bottom:14px">🔁 まちがえたマナーを復習（${wrongCount}）</button>` : ''}
+    <div class="hello">
+      <div class="stat"><b>${t.learned}<small>/${M.length}</small></b><span>正解したマナー</span></div>
+      <div class="stat"><b>${streak()}</b><span>れんぞく日数</span></div>
+      <div class="stat"><b>${t.rate == null ? '—' : t.rate + '%'}</b><span>正解率</span></div>
+    </div>`;
+
+  $app.querySelectorAll('[data-count]').forEach(b => b.addEventListener('click', () => {
+    S.settings.count = +b.dataset.count; save(); home();
+  }));
+  const more = $app.querySelector('#moreBtn');
+  if (more) more.addEventListener('click', () => { if (newRound()) go('play'); });
+  const rv = $app.querySelector('#reviewBtn');
+  if (rv) rv.addEventListener('click', () => {
+    const cur = curRound();
+    if (cur && !roundStarted(cur)) daily().rounds.pop();
+    const nr = newRound('review');
+    if (nr) { nr.review = true; save(); go('play'); }
+  });
+}
+
+function detailHtml(m) {
+  return `
+    <section class="sub why"><h4><span class="tag">？</span>なぜ必要なの？${sayBtn('なぜ必要なの？ ' + m.why.join(' '))}</h4>
+      <ul>${m.why.map(t => `<li>${esc(t)}</li>`).join('')}</ul></section>
+    <section class="sub how"><h4><span class="tag">✓</span>どうすればいい？${sayBtn('どうすればいい？ ' + m.how.map((t, i) => (i + 1) + '。' + t).join(' '))}</h4>
+      <ol class="steps">${m.how.map(t => `<li>${esc(t)}</li>`).join('')}</ol></section>
+    <section class="sub ng"><h4><span class="tag">✕</span>こんなのはNG</h4><p>${esc(m.ng)}</p></section>
+    <section class="sub point"><h4><span class="tag">💡</span>ワンポイント</h4><p>${esc(m.point)}</p></section>`;
+}
+
+function play() {
+  const r = curRound();
+  if (!r) return go('');
+  const k = r.answers.findIndex(a => a === null);
+  if (k < 0) return result();
+  setTop(true);
+  const m = byId[r.ids[k]];
+  const c = catColor(m);
+  const order = shuffle(m.quiz.c.map((t, i) => ({ t, i })));
+  $app.innerHTML = `
+    <div class="qprog">${r.ids.map((_, i) => `<span class="${i < k ? (r.answers[i] ? 'ok' : 'ng') : i === k ? 'cur' : ''}"></span>`).join('')}</div>
+    <div class="card quiz" style="border-top:8px solid ${c}">
+      <div class="qhead"><span class="muted">${k + 1} / ${r.ids.length}</span><span class="reason">${esc(r.reasons[k])}</span></div>
+      <div class="scene">📍 ${esc(m.scene)}</div>
+      <p class="q">${esc(m.quiz.q)}${sayBtn(m.quiz.q + '。' + order.map((o, j) => 'ABC'[j] + '、' + o.t).join('。'))}</p>
+      <div class="choices">
+        ${order.map((o, j) => `<button class="choice" data-i="${o.i}"><span class="mk">${'ABC'[j]}</span><span>${esc(o.t)}</span></button>`).join('')}
+      </div>
+      <div id="fb"></div>
+    </div>`;
+  const fb = $app.querySelector('#fb');
+  $app.querySelectorAll('.choice').forEach(b => b.addEventListener('click', () => {
+    const ok = +b.dataset.i === m.quiz.a;
+    r.answers[k] = ok; record(m.id, ok);
+    $app.querySelectorAll('.choice').forEach(x => {
+      x.disabled = true;
+      if (+x.dataset.i === m.quiz.a) x.classList.add('ok');
+    });
+    if (!ok) b.classList.add('ng');
+    const last = k + 1 >= r.ids.length;
+    fb.innerHTML = `
+      <div class="feedback ${ok ? 'ok' : 'ng'}"><b>${ok ? '⭕ 正解！' : '❌ ざんねん'}</b><br>${esc(m.quiz.e)}</div>
+      <details class="detail" ${ok ? '' : 'open'}>
+        <summary>${m.icon} <b>${esc(m.title)}</b> をくわしく</summary>
+        ${detailHtml(m)}
+      </details>
+      <button class="btn blue wide" id="nx">${last ? '結果を見る' : 'つぎの問題 →'}</button>`;
+    fb.querySelector('#nx').addEventListener('click', () => play());
+  }));
+}
+
+function result() {
+  setTop(true);
+  const r = curRound();
+  const ok = r.answers.filter(Boolean).length;
+  const msg = ok === r.ids.length ? '🎉 全問正解！' : ok >= r.ids.length / 2 ? '👍 よくできました' : '📖 解説を読みなおしておこう';
+  $app.innerHTML = `
+    <div class="card center">
+      <div class="muted">結果</div>
+      <div class="score">${ok} / ${r.ids.length}</div>
+      <p><b>${msg}</b></p>
+    </div>
+    <div class="card">
+      <b>きょうのマナー</b>
+      <div class="list">${r.ids.map((id, i) => { const m = byId[id]; return `
+        <a class="item" style="--c:${catColor(m)}" href="#m/${id}">
+          <span class="ic">${r.answers[i] ? '⭕' : '❌'}</span>
+          <span class="tt">${m.icon} ${esc(m.title)}<small>${esc(r.reasons[i])}</small></span>
+          <span class="muted">›</span>
+        </a>`; }).join('')}</div>
+    </div>
+    <div class="row"><button class="btn pri" id="more">もう1セット</button><a class="btn" href="#">ホームへ</a></div>`;
+  $app.querySelector('#more').addEventListener('click', () => { if (newRound()) play(); else go(''); });
+}
 
 function lesson(id) {
   const m = byId[id];
   if (!m) return go('');
   setTop(true);
-  if (!isOpen(id)) {
-    $app.innerHTML = `
-      <div class="card center">
-        <div style="font-size:64px">🔒</div>
-        <h2>#${id} はまだひみつ</h2>
-        <p class="muted">マナーは1日1つずつ。<br>順番に学んでいくと、ここが開くよ。</p>
-        <a class="btn pri" href="#">ホームへ</a>
-      </div>`;
-    return;
-  }
   const c = catColor(m);
-  const isNew = !isLearned(id);
-  const quizOrder = shuffle(m.quiz.c.map((t, i) => ({ t, i })));
-  const learned = learnedIds();
-  const pos = learned.indexOf(id);
-  const prev = !isNew && pos > 0 ? learned[pos - 1] : null;
-  const nxt = !isNew && pos >= 0 && pos < learned.length - 1 ? learned[pos + 1] : null;
-
+  const s = S.stats[id];
   $app.innerHTML = `
     <div class="card lesson-head" style="--cat:${c}">
       <span class="chip" style="--cat:${c}">${CAT[m.cat].icon} ${CAT[m.cat].name}</span>
-      <span class="muted">　#${m.id}</span>
       <div class="big-icon">${m.icon}</div>
       <h2>${esc(m.title)}</h2>
       <p class="scene">📍 こんなとき：${esc(m.scene)}</p>
+      ${s ? `<p class="muted">これまで ${s.n}回中 ${s.ok}回 正解</p>` : ''}
     </div>
-
-    <section class="card sec why">
-      <h3><span class="tag">？</span>なぜ必要なの？${sayBtn('なぜ必要なの？ ' + m.why.join(' '))}</h3>
-      <ul>${m.why.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
-    </section>
-
-    <section class="card sec how">
-      <h3><span class="tag">✓</span>どうすればいい？${sayBtn('どうすればいい？ ' + m.how.map((t, i) => (i + 1) + '。' + t).join(' '))}</h3>
-      <ol class="steps">${m.how.map(t => `<li>${esc(t)}</li>`).join('')}</ol>
-    </section>
-
-    <section class="card sec ng">
-      <h3><span class="tag">✕</span>こんなのはNG${sayBtn('こんなのはエヌジー。' + m.ng)}</h3>
-      <p>${esc(m.ng)}</p>
-    </section>
-
-    <section class="card sec point">
-      <h3><span class="tag">💡</span>ワンポイント${sayBtn('ワンポイント。' + m.point)}</h3>
-      <p>${esc(m.point)}</p>
-    </section>
-
-    <section class="card quiz" id="quiz">
-      <h3>✏️ かくにんクイズ</h3>
-      <p class="q">${esc(m.quiz.q)}</p>
-      <div class="choices">
-        ${quizOrder.map((o, k) => `<button class="choice" data-i="${o.i}"><span class="mk">${'ABC'[k]}</span><span>${esc(o.t)}</span></button>`).join('')}
-      </div>
-      <div id="fb"></div>
-    </section>
-
-    <div class="navrow">
-      ${prev ? `<a class="btn small" href="#m/${prev}">← #${prev}</a>` : '<span></span>'}
-      <a class="btn small" href="#list">📖 ずかん</a>
-      ${nxt ? `<a class="btn small" href="#m/${nxt}">#${nxt} →</a>` : '<span></span>'}
-    </div>`;
-
-  const fb = $app.querySelector('#fb');
-  $app.querySelectorAll('.choice').forEach(b => b.addEventListener('click', () => {
-    const i = +b.dataset.i;
-    const right = i === m.quiz.a;
-    if (right) {
-      $app.querySelectorAll('.choice').forEach(x => {
-        x.disabled = true;
-        if (+x.dataset.i === m.quiz.a) x.classList.add('ok');
-      });
-      fb.innerHTML = `
-        <div class="feedback ok"><b>⭕ せいかい！</b><br>${esc(m.quiz.e)}</div>
-        <div style="margin-top:12px">
-          ${isNew ? `<button class="btn green wide" id="stampBtn">🌸 おぼえた！スタンプをおす</button>`
-                  : `<a class="btn wide" href="#">ホームへ</a>`}
-        </div>`;
-      const sb = fb.querySelector('#stampBtn');
-      if (sb) sb.addEventListener('click', () => learn(m));
-    } else {
-      b.classList.add('ng'); b.disabled = true;
-      fb.innerHTML = `<div class="feedback ng"><b>❌ ざんねん</b><br>上の説明をもう一度読んで、ほかのこたえをえらんでみよう。</div>`;
-    }
-  }));
-}
-
-function learn(m) {
-  S.learned[m.id] = today();
-  save();
-  const done = learnedIds().length;
-  const ov = document.createElement('div');
-  ov.className = 'overlay';
-  ov.innerHTML = `
-    <div class="box">
-      <div class="big-stamp" style="border-color:${catColor(m)};color:${catColor(m)}">${m.icon}<small>${today().slice(5).replace('-', '/')}</small></div>
-      <h2 style="margin:6px 0">よくできました！</h2>
-      <p>「${esc(m.title)}」をおぼえたよ。<br>これで <b>${done}</b> / ${M.length} こ！</p>
-      <p class="muted">${done === M.length ? '🏆 ぜんぶのマナーをおぼえたね！すごい！' : 'きょう家族に、学んだマナーを話してみよう。'}</p>
-      <button class="btn pri wide">ホームへ</button>
-    </div>`;
-  document.body.appendChild(ov);
-  if (S.settings.speech) speak('よくできました！');
-  ov.querySelector('button').addEventListener('click', () => { ov.remove(); go(''); });
-}
-
-let listFilter = 'all';
-function list() {
-  setTop(true);
-  const done = learnedIds().length;
-  const filt = Object.entries(CAT).map(([k, c]) =>
-    `<button data-f="${k}" class="${listFilter === k ? 'on' : ''}">${c.icon} ${c.name}</button>`).join('');
-  const items = M.filter(m => listFilter === 'all' || m.cat === listFilter).map(m => {
-    const c = catColor(m);
-    if (isOpen(m.id)) {
-      return `<a class="item" style="--c:${c};text-decoration:none;color:inherit" href="#m/${m.id}">
-        <span class="ic">${m.icon}</span>
-        <span class="tt">${esc(m.title)}<small>#${m.id}・${CAT[m.cat].name}${isLearned(m.id) ? '　🌸 ' + S.learned[m.id].replace(/-/g, '/') : '　✨ きょうのマナー'}</small></span>
-      </a>`;
-    }
-    return `<div class="item locked"><span class="ic">🔒</span><span class="tt">？？？<small>#${m.id}・${CAT[m.cat].name}</small></span></div>`;
-  }).join('');
-  $app.innerHTML = `
-    <div class="card">
-      <b>📖 マナーずかん</b>
-      <div class="progress"><div style="width:${done / M.length * 100}%"></div></div>
-      <span class="muted">${done} / ${M.length} こ おぼえた</span>
-    </div>
-    <div class="filters"><button data-f="all" class="${listFilter === 'all' ? 'on' : ''}">ぜんぶ</button>${filt}</div>
-    <div class="list">${items}</div>`;
-  $app.querySelectorAll('.filters button').forEach(b => b.addEventListener('click', () => { listFilter = b.dataset.f; list(); }));
-}
-
-function quiz() {
-  setTop(true);
-  const pool = learnedIds();
-  if (pool.length === 0) {
-    $app.innerHTML = `
-      <div class="card center">
-        <div style="font-size:56px">✏️</div>
-        <h2>ふりかえりクイズ</h2>
-        <p class="muted">おぼえたマナーから出題されるよ。<br>まずは「きょうのマナー」を学んでみよう！</p>
-        <a class="btn pri" href="#">ホームへ</a>
-      </div>`;
-    return;
-  }
-  const qs = shuffle(pool).slice(0, 5).map(id => byId[id]);
-  let k = 0, score = 0;
-  const miss = [];
-
-  function show() {
-    const m = qs[k];
-    const order = shuffle(m.quiz.c.map((t, i) => ({ t, i })));
-    $app.innerHTML = `
-      <div class="card quiz" style="border-top:8px solid ${catColor(m)}">
-        <div class="muted">ふりかえりクイズ　${k + 1} / ${qs.length}</div>
-        <h3 style="margin-top:6px">${m.icon} ${esc(m.title)}</h3>
-        <p class="q">${esc(m.quiz.q)}</p>
-        <div class="choices">
-          ${order.map((o, j) => `<button class="choice" data-i="${o.i}"><span class="mk">${'ABC'[j]}</span><span>${esc(o.t)}</span></button>`).join('')}
-        </div>
-        <div id="fb"></div>
-      </div>`;
-    const fb = $app.querySelector('#fb');
-    $app.querySelectorAll('.choice').forEach(b => b.addEventListener('click', () => {
-      const right = +b.dataset.i === m.quiz.a;
-      if (right) score++; else miss.push(m);
-      $app.querySelectorAll('.choice').forEach(x => {
-        x.disabled = true;
-        if (+x.dataset.i === m.quiz.a) x.classList.add('ok');
-      });
-      if (!right) b.classList.add('ng');
-      fb.innerHTML = `
-        <div class="feedback ${right ? 'ok' : 'ng'}"><b>${right ? '⭕ せいかい！' : '❌ ざんねん'}</b><br>${esc(m.quiz.e)}</div>
-        <button class="btn blue wide" style="margin-top:12px" id="nx">${k + 1 < qs.length ? 'つぎへ →' : 'けっかを見る'}</button>`;
-      fb.querySelector('#nx').addEventListener('click', () => { k++; k < qs.length ? show() : result(); });
-    }));
-  }
-
-  function result() {
-    const pt = Math.round(score / qs.length * 100);
-    if (qs.length >= 5 && (S.bestQuiz == null || pt > S.bestQuiz)) { S.bestQuiz = pt; save(); }
-    const msg = pt === 100 ? '🎉 パーフェクト！マナー名人だね！' : pt >= 60 ? '👍 よくできました！' : '📖 まちがえたマナーを読みなおそう！';
-    $app.innerHTML = `
-      <div class="card center">
-        <div class="muted">ふりかえりクイズ けっか</div>
-        <div style="font-size:56px;font-weight:800;line-height:1.3">${score} / ${qs.length}</div>
-        <p><b>${msg}</b></p>
-        ${qs.length < 5 ? '<p class="muted">（マナーを5こおぼえると、さいこう点が記録されるよ）</p>' : ''}
-      </div>
-      ${miss.length ? `<div class="card"><b>読みなおそう</b><div class="list" style="margin-top:8px">${miss.map(m => `
-        <a class="item" style="--c:${catColor(m)};text-decoration:none;color:inherit" href="#m/${m.id}"><span class="ic">${m.icon}</span><span class="tt">${esc(m.title)}</span></a>`).join('')}</div></div>` : ''}
-      <div class="row"><button class="btn blue" id="again">もう一回</button><a class="btn" href="#">ホームへ</a></div>`;
-    $app.querySelector('#again').addEventListener('click', quiz);
-  }
-  show();
+    <div class="card">${detailHtml(m)}</div>
+    <div class="card quiz"><b>✏️ クイズ</b><p class="q" style="margin-top:6px">${esc(m.quiz.q)}</p>
+      <p>こたえ：<b>${esc(m.quiz.c[m.quiz.a])}</b><br><span class="muted">${esc(m.quiz.e)}</span></p></div>`;
 }
 
 function settings() {
@@ -375,23 +366,20 @@ function settings() {
   $app.innerHTML = `
     <div class="card">
       <b>⚙️ せってい</b>
-      <label class="setting"><div>🔊 読み上げボタン<small>説明を声で読んでくれます${sp ? '' : '（この端末では使えません）'}</small></div>
+      <label class="setting"><div>🔊 読み上げボタン<small>問題や解説を声で読みます${sp ? '' : '（この端末では使えません）'}</small></div>
         <input type="checkbox" class="switch" id="sSpeech" ${S.settings.speech ? 'checked' : ''} ${sp ? '' : 'disabled'}></label>
-      <label class="setting"><div>⏩ 1日に何こでも進める<small>おうちの人向け。オフにすると「1日1つ」になります</small></div>
-        <input type="checkbox" class="switch" id="sUnl" ${S.settings.unlimited ? 'checked' : ''}></label>
     </div>
     <div class="card">
-      <b>きろく</b>
+      <b>記録</b>
       <p class="muted">学習の記録は、この端末のブラウザに保存されています。</p>
-      <button class="btn small" id="reset" style="color:var(--ng)">きろくをすべて消す</button>
+      <button class="btn small" id="reset" style="color:var(--ng)">記録をすべて消す</button>
     </div>
     <p class="muted center">全${M.length}マナー収録　バージョン ${esc(VERSION)}<br>
       <a href="https://github.com/4r4ki/manner-renshu/blob/main/CHANGELOG.md" target="_blank" rel="noopener" style="text-decoration:underline">更新りれき</a></p>`;
   $app.querySelector('#sSpeech').addEventListener('change', e => { S.settings.speech = e.target.checked; save(); });
-  $app.querySelector('#sUnl').addEventListener('change', e => { S.settings.unlimited = e.target.checked; save(); });
   $app.querySelector('#reset').addEventListener('click', () => {
-    if (confirm('おぼえたマナーとクイズの記録をすべて消します。よろしいですか？')) {
-      S = { learned: {}, settings: S.settings, seenVersion: VERSION }; save(); go('');
+    if (confirm('クイズの記録をすべて消します。よろしいですか？')) {
+      S = { stats: {}, days: {}, daily: null, settings: S.settings, seenVersion: VERSION }; save(); go('');
     }
   });
 }
@@ -403,22 +391,23 @@ function route() {
   const h = location.hash.slice(1);
   let mm;
   if ((mm = h.match(/^m\/(\d+)$/))) lesson(+mm[1]);
-  else if (h === 'list') list();
-  else if (h === 'quiz') quiz();
+  else if (h === 'play') play();
   else if (h === 'settings') settings();
   else home();
 }
 document.getElementById('settingsBtn').addEventListener('click', () => go('settings'));
-$back.addEventListener('click', () => (history.length > 1 ? history.back() : go('')));
-$app.addEventListener('click', e => {
+$back.addEventListener('click', () => go(''));
+document.addEventListener('click', e => {
   const b = e.target.closest('[data-say]');
-  if (b) speak(b.dataset.say);
+  if (b) { e.preventDefault(); speak(b.dataset.say); }
+  if (e.target.id === 'newsClose') { S.seenVersion = VERSION; save(); e.target.closest('.news').remove(); }
 });
 window.addEventListener('hashchange', route);
-// 日付がかわったら（アプリを開きっぱなしでも）ホームを更新
 let lastDay = today();
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && today() !== lastDay) { lastDay = today(); route(); }
 });
+// テスト用：日付を指定して出題を確認（コンソールで manner.preview('2026-01-01')）
+window.manner = { activeEvents, preview: (date, n = 5) => activeEvents(date).map(e => `${e.icon}${e.name}: ${e.ids.map(i => byId[i].title).join(' / ')}`) };
 route();
 })();
