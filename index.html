@@ -178,6 +178,10 @@ ol.steps li::before {
 .switch:checked { background: var(--ok); }
 .switch:checked::after { left: 25px; }
 
+.news { display: flex; gap: 10px; align-items: flex-start; background: #eaf3fc; box-shadow: 0 0 0 1px #c9def4 inset; }
+.news p { margin: 0; flex: 1; font-size: 15px; }
+.news button { border: 0; background: transparent; font-size: 18px; padding: 0 4px; color: var(--sub); }
+
 @media (max-width: 420px) {
   .today h2, .lesson-head h2 { font-size: 22px; }
   .sec li, .sec p, ol.steps li, .choice { font-size: 16px; }
@@ -194,7 +198,12 @@ ol.steps li::before {
   </header>
   <main id="app"></main>
 </div>
-<script src="js/data.js"></script>
-<script src="js/app.js"></script>
+<script>
+// アプリのバージョン（更新は tools/bump-version.sh を使う）
+window.APP_VERSION = '1.2.0';
+window.APP_NEWS = 'バージョン表示と「おしらせ」機能がつきました。';
+</script>
+<script src="js/data.js?v=1.2.0"></script>
+<script src="js/app.js?v=1.2.0"></script>
 </body>
 </html>

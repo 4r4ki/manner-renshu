@@ -137,6 +137,7 @@ function home() {
       <div class="stat"><b>${streak()}</b><span>れんぞく日数🔥</span></div>
       <div class="stat"><b>${S.bestQuiz != null ? S.bestQuiz + '点' : '—'}</b><span>クイズさいこう</span></div>
     </div>
+    ${newsHtml()}
     ${main}
     <div class="menu">
       <a class="btn" href="#list"><i>📖</i>マナーずかん</a>
@@ -149,6 +150,23 @@ function home() {
       <div class="stamps">${stamps}</div>
     </div>`;
 }
+
+// アップデートのおしらせ（はじめて使う人には出さない）
+const VERSION = window.APP_VERSION || '';
+if (!S.seenVersion) {
+  S.seenVersion = Object.keys(S.learned).length ? '' : VERSION;
+  save();
+}
+function newsHtml() {
+  if (!VERSION || S.seenVersion === VERSION) return '';
+  return `<div class="card news"><p>🆕 <b>バージョン ${esc(VERSION)} になりました</b><br>${esc(window.APP_NEWS || '')}</p>
+    <button id="newsClose" aria-label="とじる">✕</button></div>`;
+}
+document.addEventListener('click', e => {
+  if (e.target.id !== 'newsClose') return;
+  S.seenVersion = VERSION; save();
+  e.target.closest('.news').remove();
+});
 
 function lesson(id) {
   const m = byId[id];
@@ -367,12 +385,13 @@ function settings() {
       <p class="muted">学習の記録は、この端末のブラウザに保存されています。</p>
       <button class="btn small" id="reset" style="color:var(--ng)">きろくをすべて消す</button>
     </div>
-    <p class="muted center">全${M.length}マナー収録</p>`;
+    <p class="muted center">全${M.length}マナー収録　バージョン ${esc(VERSION)}<br>
+      <a href="https://github.com/4r4ki/manner-renshu/blob/main/CHANGELOG.md" target="_blank" rel="noopener" style="text-decoration:underline">更新りれき</a></p>`;
   $app.querySelector('#sSpeech').addEventListener('change', e => { S.settings.speech = e.target.checked; save(); });
   $app.querySelector('#sUnl').addEventListener('change', e => { S.settings.unlimited = e.target.checked; save(); });
   $app.querySelector('#reset').addEventListener('click', () => {
     if (confirm('おぼえたマナーとクイズの記録をすべて消します。よろしいですか？')) {
-      S = { learned: {}, settings: S.settings }; save(); go('');
+      S = { learned: {}, settings: S.settings, seenVersion: VERSION }; save(); go('');
     }
   });
 }
