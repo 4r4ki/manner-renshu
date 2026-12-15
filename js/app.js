@@ -309,7 +309,12 @@ function play() {
     fb.innerHTML = `
       <div class="feedback ${ok ? 'ok' : 'ng'}"><b>${ok ? '⭕ 正解！' : '❌ ざんねん'}</b><br>${esc(m.quiz.e)}</div>
       <details class="detail" ${ok ? '' : 'open'}>
-        <summary>${m.icon} <b>${esc(m.title)}</b> をくわしく</summary>
+        <summary>
+          <span class="sum-ic">📖</span>
+          <span class="sum-tx"><b class="sum-open">解説を読む</b><b class="sum-close">解説をとじる</b>
+            <small>${m.icon} ${esc(m.title)}｜なぜ必要？どうすればいい？</small></span>
+          <span class="sum-arrow">▼</span>
+        </summary>
         ${detailHtml(m)}
       </details>
       <button class="btn blue wide" id="nx">${last ? '結果を見る' : 'つぎの問題 →'}</button>`;
