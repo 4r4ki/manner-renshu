@@ -123,7 +123,7 @@ function pickQuestions(n, seed, mode) {
     return chosen;
   }
   // 1) その日・行事・季節に関係するマナー
-  const cap = [n, n, 2, 1]; // rank ごとの上限（季節は1問まで）
+  const cap = [n, n, Math.max(2, n - 1), 1]; // rank ごとの上限（長い期間の行事は n-1 問、季節は1問まで）
   const taken = [0, 0, 0, 0];
   for (const e of shuffle(activeEvents(date), rand).sort((a, b) => a.rank - b.rank)) {
     let per = 0; // 1つの行事からは2問まで
